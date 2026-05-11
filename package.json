@@ -64,7 +64,7 @@
     "coverage-badge-creator": "~2.1.0",
     "drizzle-kit": "0.31.10",
     "eslint": "~8.57.1",
-    "eslint-config-next": "~15.5.15",
+    "eslint-config-next": "~16.2.6",
     "jsdom": "~29.1.1",
     "postcss": "~8.5.14",
     "tailwindcss": "~3.4.19",
