@@ -67,16 +67,15 @@ const { testSqlite } = vi.hoisted(() => {
 
 // ---------------------------------------------------------------------------
 // 2. Replace the shared DB singleton.
-//    We call importActual to get the real schema object (TypeScript, resolved
-//    by Vitest's module system), then wrap testSqlite in a Drizzle instance.
+//    Import only the schema so concurrent tests never open the application database.
 // ---------------------------------------------------------------------------
-vi.mock('@/modules/shared/db', async (importActual) => {
-  const actual = await importActual<typeof import('@/modules/shared/db')>();
+vi.mock('@/modules/shared/db', async () => {
+  const schema = await import('@/modules/shared/db/schema');
   const { drizzle } = await import('drizzle-orm/better-sqlite3');
 
   return {
-    ...actual,
-    db: drizzle(testSqlite, { schema: actual.schema }),
+    schema,
+    db: drizzle(testSqlite, { schema }),
     sqlite: testSqlite,
   };
 });
