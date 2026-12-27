@@ -184,7 +184,7 @@ export async function handleChatMessage(input: ChatRequest) {
   // Save assistant message once streaming completes (in background)
   // (Why: async save avoids blocking the SSE stream — message is persisted after full response)
   const assistantMessageId = uuidv4();
-  result.text.then((fullText) => {
+  Promise.resolve(result.text).then((fullText) => {
     // Insert the complete assistant response into the messages table
     db.insert(messages).values({
       id: assistantMessageId,

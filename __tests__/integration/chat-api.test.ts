@@ -1,10 +1,14 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // Mock the chat module so we never hit the real LLM or database
-// Default: text resolves to '' so the streamData.close() finally-handler runs cleanly.
+const { streamResponse } = vi.hoisted(() => ({
+  streamResponse: vi.fn((_options: {
+    messageMetadata: (event: { part: { type: string } }) => unknown;
+  }) => new Response('stream-data', { status: 200 })),
+}));
 vi.mock('@/modules/chat', () => ({
   handleChatMessage: vi.fn(async () => ({
-    toDataStreamResponse: vi.fn(() => new Response('stream-data', { status: 200 })),
+    toUIMessageStreamResponse: streamResponse,
     text: Promise.resolve(''),
   })),
 }));
@@ -139,14 +143,22 @@ describe('POST /api/chat', () => {
   });
 
   // ───────────────────────────────────────────────────────────────────────
-  // Coverage backfill — the SDK's `messages` array fallback (lines 33-35),
-  // the RAG context + citations branch (lines 51-66), and the streamData
-  // close-after-text path (lines 78-80). These were uncovered when the
-  // route was first written; this block lifts route.ts past 95%.
-  // ───────────────────────────────────────────────────────────────────────
+  it('joins SDK text parts and ignores non-text parts', async () => {
+    const { handleChatMessage } = await import('@/modules/chat');
+    const req = makeRequest({
+      conversationId: VALID_CONV_ID,
+      messages: [{ role: 'user', parts: [
+        { type: 'text', text: 'Hello ' },
+        { type: 'file', url: 'ignored' },
+        { type: 'text', text: 'world' },
+      ] }],
+    });
+    expect((await POST(req as any)).status).toBe(200);
+    expect(handleChatMessage).toHaveBeenCalledWith(expect.objectContaining({ message: 'Hello world' }));
+    expect(streamResponse.mock.calls[0][0].messageMetadata({ part: { type: 'start' } })).toBeUndefined();
+  });
 
-  // The Vercel useChat hook posts { messages: [...] } not { message: '...' }.
-  // Verify the route extracts the last message.content as the user message.
+  // Retain compatibility with the previous client's content field.
   it('extracts message from messages[] array (Vercel SDK shape)', async () => {
     const { handleChatMessage } = await import('@/modules/chat');
     const req = makeRequest({
@@ -200,6 +212,11 @@ describe('POST /api/chat', () => {
       expect.objectContaining({ ragContext: 'CONTEXT BLOCK' })
     );
     expect(formatCitations).toHaveBeenCalled();
+    const { messageMetadata } = streamResponse.mock.calls[0][0];
+    expect(messageMetadata({ part: { type: 'start' } })).toEqual({
+      citations: [{ documentName: 'doc.pdf', pageNumber: 1, excerpt: 'snippet' }],
+    });
+    expect(messageMetadata({ part: { type: 'finish' } })).toBeUndefined();
   });
 
   it('skips RAG quietly when listDocuments throws (Ollama unreachable)', async () => {

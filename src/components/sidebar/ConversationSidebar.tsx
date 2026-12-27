@@ -22,16 +22,27 @@ export function ConversationSidebar({
   const [showDocs, setShowDocs] = useState(false);
   const [docRefreshKey, setDocRefreshKey] = useState(0);
 
-  const loadConversations = useCallback(async () => {
+  const loadConversations = useCallback(async (signal?: AbortSignal) => {
     const status = showArchived ? 'archived' : 'active';
-    const res = await fetch(`/api/conversations?status=${status}`);
+    const res = await fetch(`/api/conversations?status=${status}`, { signal });
     if (res.ok) {
       const data = await res.json();
       setConversations(data.conversations);
     }
   }, [showArchived]);
 
-  useEffect(() => { loadConversations(); }, [loadConversations]);
+  useEffect(() => {
+    const controller = new AbortController();
+    async function refresh() {
+      try {
+        await loadConversations(controller.signal);
+      } catch (error) {
+        if (!controller.signal.aborted) console.error('Failed to load conversations', error);
+      }
+    }
+    void refresh();
+    return () => controller.abort();
+  }, [loadConversations]);
 
   const handleRename = useCallback(async (id: string, title: string) => {
     await fetch(`/api/conversations/${id}`, {

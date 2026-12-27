@@ -36,7 +36,7 @@ export function getLLMModel(providerName: string, modelId: string) {
     case 'anthropic':
       return anthropic(modelId);
     case 'ollama':
-      return ollama(modelId);
+      return ollama.chat(modelId);
     default:
       throw new Error(`Unsupported provider: ${providerName}`);
   }
@@ -45,7 +45,7 @@ export function getLLMModel(providerName: string, modelId: string) {
 // Stream a chat response from the configured LLM provider
 // Combines provider resolution, system prompt, and message history into a single stream call
 // @param params - Provider name, model ID, system prompt, and trimmed message history
-// @returns - Vercel AI SDK stream result (consumed by toDataStreamResponse in the API route)
+// @returns - Vercel AI SDK stream result (consumed by toUIMessageStreamResponse in the API route)
 export async function streamChatResponse(params: StreamChatParams) {
   // Resolve the provider+model to an SDK instance
   const model = getLLMModel(params.providerName, params.modelId);

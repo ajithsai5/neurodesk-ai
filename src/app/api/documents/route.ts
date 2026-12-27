@@ -11,7 +11,7 @@
  * F004 changes:
  *  - GET: includes `usage: { count, totalBytes, maxCount, maxBytes }` and `badgeColour` per doc
  *  - POST: enforces 50-document / 500-MB library limits (LIBRARY_COUNT_LIMIT / LIBRARY_STORAGE_LIMIT)
- *  - Module init: calls resetStuckDocuments() so interrupted ingestions show as "failed" after restart
+ *  - First request: calls resetStuckDocuments() so interrupted ingestions show as "failed" after restart
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -33,17 +33,21 @@ const MAX_FILE_SIZE_BYTES = 52_428_800;
 const mimeTypeSchema = z.enum(ALLOWED_MIME_TYPES);
 
 // ---------------------------------------------------------------------------
-// T022: Startup reset — mark any documents that were stuck in 'pending' as 'failed'.
-// Called synchronously at module initialisation (before any request is served).
-// (Why: if the server was killed mid-ingestion, those docs would be stuck forever)
-// ---------------------------------------------------------------------------
-resetStuckDocuments('default');
+// Next imports this route during page collection, before a database schema exists.
+// Recover once, synchronously, before the first request can start a new upload.
+let recovered = false;
+function recoverInterruptedUploads() {
+  if (recovered) return;
+  resetStuckDocuments('default');
+  recovered = true;
+}
 
 // ---------------------------------------------------------------------------
 // GET /api/documents
 // ---------------------------------------------------------------------------
 export async function GET() {
   try {
+    recoverInterruptedUploads();
     const [docs, usage] = await Promise.all([
       listDocuments('default'),
       getLibraryUsage('default'),
@@ -70,6 +74,7 @@ export async function GET() {
 // ---------------------------------------------------------------------------
 export async function POST(request: NextRequest) {
   try {
+    recoverInterruptedUploads();
     const formData = await request.formData();
     const file = formData.get('file');
 

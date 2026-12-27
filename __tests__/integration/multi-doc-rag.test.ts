@@ -55,12 +55,12 @@ const { testSqlite } = vi.hoisted(() => {
   return { testSqlite: sqlite };
 });
 
-vi.mock('@/modules/shared/db', async (importActual) => {
-  const actual = await importActual<typeof import('@/modules/shared/db')>();
+vi.mock('@/modules/shared/db', async () => {
+  const schema = await import('@/modules/shared/db/schema');
   const { drizzle } = await import('drizzle-orm/better-sqlite3');
   return {
-    ...actual,
-    db: drizzle(testSqlite, { schema: actual.schema }),
+    schema,
+    db: drizzle(testSqlite, { schema }),
     sqlite: testSqlite,
   };
 });

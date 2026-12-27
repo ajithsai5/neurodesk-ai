@@ -47,12 +47,12 @@ const { testSqlite } = vi.hoisted(() => {
   return { testSqlite: sqlite };
 });
 
-vi.mock('@/modules/shared/db', async (importActual) => {
-  const actual = await importActual<typeof import('@/modules/shared/db')>();
+vi.mock('@/modules/shared/db', async () => {
+  const schema = await import('@/modules/shared/db/schema');
   const { drizzle } = await import('drizzle-orm/better-sqlite3');
   return {
-    ...actual,
-    db: drizzle(testSqlite, { schema: actual.schema }),
+    schema,
+    db: drizzle(testSqlite, { schema }),
     sqlite: testSqlite,
   };
 });
@@ -123,8 +123,8 @@ describe('formatRagContext', () => {
 
   it('returns a context block with source headers for non-empty chunks', () => {
     const chunks: RetrievedChunk[] = [
-      { chunkId: 1, content: 'The sky is blue.', pageNumber: 2, documentName: 'report.pdf', distance: 0.1 },
-      { chunkId: 2, content: 'Water is wet.',    pageNumber: 5, documentName: 'notes.txt',  distance: 0.2 },
+      { chunkId: 1, documentId: 1, content: 'The sky is blue.', pageNumber: 2, documentName: 'report.pdf', distance: 0.1, similarityScore: 0.9 },
+      { chunkId: 2, documentId: 2, content: 'Water is wet.',    pageNumber: 5, documentName: 'notes.txt',  distance: 0.2, similarityScore: 0.8 },
     ];
     const result = formatRagContext(chunks)!;
 
@@ -138,7 +138,7 @@ describe('formatRagContext', () => {
 
   it('includes citation instructions (SC-003 compliance)', () => {
     const chunks: RetrievedChunk[] = [
-      { chunkId: 1, content: 'Fact.', pageNumber: 1, documentName: 'doc.pdf', distance: 0.05 },
+      { chunkId: 1, documentId: 1, content: 'Fact.', pageNumber: 1, documentName: 'doc.pdf', distance: 0.05, similarityScore: 0.95 },
     ];
     const result = formatRagContext(chunks)!;
     expect(result).toMatch(/cite.*DocumentName.*Page/i);
@@ -146,7 +146,7 @@ describe('formatRagContext', () => {
 
   it('instructs the LLM to decline when information is not in the documents', () => {
     const chunks: RetrievedChunk[] = [
-      { chunkId: 1, content: 'Something.', pageNumber: 1, documentName: 'doc.pdf', distance: 0.1 },
+      { chunkId: 1, documentId: 1, content: 'Something.', pageNumber: 1, documentName: 'doc.pdf', distance: 0.1, similarityScore: 0.9 },
     ];
     const result = formatRagContext(chunks)!;
     expect(result).toMatch(/not in the documents/i);
@@ -282,7 +282,7 @@ describe('formatRagContext graphScore', () => {
 
   it('updates the cite-as instruction to include Graph Score variant', () => {
     const chunks: RetrievedChunk[] = [
-      { chunkId: 1, content: 'X.', pageNumber: 1, documentName: 'a.pdf', distance: 0.1, graphScore: 2 },
+      { chunkId: 1, documentId: 1, content: 'X.', pageNumber: 1, documentName: 'a.pdf', distance: 0.1, similarityScore: 0.9, graphScore: 2 },
     ];
     const result = formatRagContext(chunks)!;
     expect(result).toMatch(/cite.*DocumentName.*Page/i);

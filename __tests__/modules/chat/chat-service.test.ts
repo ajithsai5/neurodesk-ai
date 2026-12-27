@@ -37,7 +37,7 @@ vi.mock('@/modules/chat/llm-client', () => ({
       yield 'Test response';
     })(),
     text: Promise.resolve('Test response'),
-    toDataStreamResponse: vi.fn(() => new Response('stream')),
+    toUIMessageStreamResponse: vi.fn(() => new Response('stream')),
   })),
 }));
 
@@ -136,8 +136,8 @@ describe('handleChatMessage', () => {
     expect(callArgs.systemPrompt).toBe('You are a helpful tutor.');
     expect(callArgs.providerName).toBe('openai');
 
-    // Result should expose toDataStreamResponse (for the route handler)
-    expect(result.toDataStreamResponse).toBeDefined();
+    // Result should expose toUIMessageStreamResponse (for the route handler)
+    expect(result.toUIMessageStreamResponse).toBeDefined();
 
     // db.insert (user message save) and db.run should have been called
     expect(db.insert).toHaveBeenCalled();
@@ -238,7 +238,7 @@ describe('handleChatMessage', () => {
     const callArgs = (streamChatResponse as ReturnType<typeof vi.fn>).mock.calls[0][0];
     // Should fall back to default system prompt
     expect(callArgs.systemPrompt).toBe('You are a helpful AI assistant.');
-    expect(result.toDataStreamResponse).toBeDefined();
+    expect(result.toUIMessageStreamResponse).toBeDefined();
   });
 
   // T019 — provider not found throws (covers chat-service.ts lines 70-71)
@@ -267,12 +267,12 @@ describe('handleChatMessage', () => {
     const { streamChatResponse: mockStream } = await import('@/modules/chat/llm-client');
     (mockStream as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
       text: Promise.reject(new Error('save failed')),
-      toDataStreamResponse: vi.fn(() => new Response('stream')),
+      toUIMessageStreamResponse: vi.fn(() => new Response('stream')),
     });
 
     // handleChatMessage itself should not throw — the catch is internal
     const result = await handleChatMessage({ conversationId: 'conv-1', message: 'Hi' });
-    expect(result.toDataStreamResponse).toBeDefined();
+    expect(result.toUIMessageStreamResponse).toBeDefined();
     // Allow the microtask (the .catch handler) to run
     await new Promise(r => setTimeout(r, 10));
   });
@@ -453,7 +453,7 @@ describe('handleChatMessage', () => {
 
     const result = await handleChatMessage({ conversationId: 'conv-1', message: 'Hello' });
 
-    expect(result.toDataStreamResponse).toBeDefined();
+    expect(result.toUIMessageStreamResponse).toBeDefined();
     const callArgs = (streamChatResponse as ReturnType<typeof vi.fn>).mock.calls[0][0];
     // System prompt must NOT contain the code-symbols section when enrichment failed
     expect(callArgs.systemPrompt).not.toContain('## Relevant Codebase Symbols');
@@ -497,7 +497,7 @@ describe('handleChatMessage', () => {
 
     const result = await handleChatMessage({ conversationId: 'conv-1', message: 'foo' });
 
-    expect(result.toDataStreamResponse).toBeDefined();
+    expect(result.toUIMessageStreamResponse).toBeDefined();
     const callArgs = (streamChatResponse as ReturnType<typeof vi.fn>).mock.calls[0][0];
     // No graphify section when the bridge throws
     expect(callArgs.systemPrompt).not.toContain('## Graphify Knowledge Graph');
