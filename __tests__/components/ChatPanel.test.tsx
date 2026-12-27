@@ -4,14 +4,14 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 
 // Mock the Vercel AI SDK useChat hook — avoids real SSE connections
-vi.mock('ai/react', () => ({
+vi.mock('@ai-sdk/react', () => ({
   useChat: vi.fn(() => ({
     messages: [],
-    isLoading: false,
+    status: 'ready',
     error: null,
-    append: vi.fn(),
+    sendMessage: vi.fn(),
     setMessages: vi.fn(),
-    reload: vi.fn(),
+    regenerate: vi.fn(),
   })),
 }));
 
@@ -53,7 +53,7 @@ vi.mock('@/components/chat/MessageInput', () => ({
 }));
 
 import { ChatPanel } from '@/components/chat/ChatPanel';
-import { useChat } from 'ai/react';
+import { useChat } from '@ai-sdk/react';
 
 describe('ChatPanel', () => {
   beforeEach(() => {
@@ -91,54 +91,62 @@ describe('ChatPanel', () => {
   // T026c — renders messages returned by useChat
   it('renders messages from useChat', () => {
     vi.mocked(useChat).mockReturnValueOnce({
-      messages: [{ id: '1', role: 'user', content: 'Hello there' }],
-      isLoading: false,
+      messages: [{ id: '1', role: 'user', metadata: { citations: [] }, parts: [{ type: 'reasoning', text: 'hidden' }, { type: 'text', text: 'Hello there' }] }],
+      status: 'ready',
       error: null,
-      append: vi.fn(),
+      sendMessage: vi.fn(),
       setMessages: vi.fn(),
-      reload: vi.fn(),
+      regenerate: vi.fn(),
     } as any);
     render(React.createElement(ChatPanel, { conversationId: 'conv-1' }));
     expect(screen.getByText('Hello there')).toBeTruthy();
   });
 
+  it('blocks new input while a reply is streaming', () => {
+    vi.mocked(useChat).mockReturnValueOnce({
+      messages: [], status: 'streaming', setMessages: vi.fn(),
+    } as any);
+    render(React.createElement(ChatPanel, { conversationId: 'conv-1', documentIds: [3] }));
+    expect(screen.getByTestId('message-input').hasAttribute('disabled')).toBe(true);
+  });
+
   it('falls back to a generic error string when the error has no message', () => {
     vi.mocked(useChat).mockReturnValueOnce({
       messages: [],
-      isLoading: false,
+      status: 'ready',
       error: new Error(''), // empty message — must hit the || fallback
-      append: vi.fn(),
+      sendMessage: vi.fn(),
       setMessages: vi.fn(),
-      reload: vi.fn(),
+      regenerate: vi.fn(),
     } as any);
     render(React.createElement(ChatPanel, { conversationId: 'conv-1' }));
     expect(screen.getByText(/an error occurred/i)).toBeTruthy();
   });
 
-  it('clicking Retry invokes useChat.reload', () => {
-    const reload = vi.fn();
+  it('clicking Retry invokes useChat.regenerate', () => {
+    const regenerate = vi.fn();
     vi.mocked(useChat).mockReturnValueOnce({
       messages: [],
-      isLoading: false,
+      status: 'ready',
       error: new Error('boom'),
-      append: vi.fn(),
+      sendMessage: vi.fn(),
       setMessages: vi.fn(),
-      reload,
+      regenerate,
     } as any);
     render(React.createElement(ChatPanel, { conversationId: 'conv-1' }));
     fireEvent.click(screen.getByText('Retry'));
-    expect(reload).toHaveBeenCalled();
+    expect(regenerate).toHaveBeenCalled();
   });
 
   // T026d — renders error banner when useChat has an error
   it('renders error banner when there is an error', () => {
     vi.mocked(useChat).mockReturnValueOnce({
       messages: [],
-      isLoading: false,
+      status: 'ready',
       error: new Error('Connection failed'),
-      append: vi.fn(),
+      sendMessage: vi.fn(),
       setMessages: vi.fn(),
-      reload: vi.fn(),
+      regenerate: vi.fn(),
     } as any);
     render(React.createElement(ChatPanel, { conversationId: 'conv-1' }));
     expect(screen.getByText('Connection failed')).toBeTruthy();
@@ -150,19 +158,19 @@ describe('ChatPanel', () => {
   // and the load() effect's success branch (setMessages mapping).
   // ─────────────────────────────────────────────────────────────────
 
-  it('calls append with the user message when MessageInput submits', () => {
-    const append = vi.fn();
+  it('calls sendMessage with the user message when MessageInput submits', () => {
+    const sendMessage = vi.fn();
     vi.mocked(useChat).mockReturnValueOnce({
       messages: [],
-      isLoading: false,
+      status: 'ready',
       error: null,
-      append,
+      sendMessage,
       setMessages: vi.fn(),
-      reload: vi.fn(),
+      regenerate: vi.fn(),
     } as any);
     render(React.createElement(ChatPanel, { conversationId: 'conv-1' }));
     fireEvent.click(screen.getByTestId('message-input'));
-    expect(append).toHaveBeenCalledWith({ role: 'user', content: 'hello' });
+    expect(sendMessage).toHaveBeenCalledWith({ text: 'hello' }, expect.objectContaining({ body: expect.objectContaining({ conversationId: expect.any(String) }) }));
   });
 
   it('PATCHes the conversation when persona changes', async () => {
@@ -197,11 +205,11 @@ describe('ChatPanel', () => {
     const setMessages = vi.fn();
     vi.mocked(useChat).mockReturnValueOnce({
       messages: [],
-      isLoading: false,
+      status: 'ready',
       error: null,
-      append: vi.fn(),
+      sendMessage: vi.fn(),
       setMessages,
-      reload: vi.fn(),
+      regenerate: vi.fn(),
     } as any);
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
       ok: true,
@@ -217,8 +225,8 @@ describe('ChatPanel', () => {
     render(React.createElement(ChatPanel, { conversationId: 'conv-1' }));
     await waitFor(() => {
       expect(setMessages).toHaveBeenCalledWith([
-        { id: 'm1', role: 'user', content: 'first' },
-        { id: 'm2', role: 'assistant', content: 'reply' },
+        { id: 'm1', role: 'user', parts: [{ type: 'text', text: 'first' }] },
+        { id: 'm2', role: 'assistant', parts: [{ type: 'text', text: 'reply' }] },
       ]);
     });
   });

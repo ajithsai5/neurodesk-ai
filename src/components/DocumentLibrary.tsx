@@ -152,7 +152,8 @@ function ToastStack({ toasts }: { toasts: Toast[] }) {
 export function DocumentLibrary({ refreshKey = 0, onFilterChange }: Props) {
   const [docs, setDocs] = useState<DocumentRecord[]>([]);
   const [usage, setUsage] = useState<LibraryUsage | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loadedKey, setLoadedKey] = useState<number | null>(null);
+  const loading = loadedKey !== refreshKey;
   const [fetchError, setFetchError] = useState<string | null>(null);
   // T029: toast queue for ready transitions
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -189,11 +190,14 @@ export function DocumentLibrary({ refreshKey = 0, onFilterChange }: Props) {
     }, 4000);
   }, []);
 
-  const fetchDocs = useCallback(async () => {
+  const latestRequest = useRef(0);
+  const fetchDocs = useCallback(async (signal?: AbortSignal) => {
+    const request = ++latestRequest.current;
     try {
-      const res = await fetch('/api/documents');
+      const res = await fetch('/api/documents', { signal });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json() as { documents: DocumentRecord[]; usage?: LibraryUsage };
+      if (signal?.aborted || request !== latestRequest.current) return;
       const incoming = data.documents;
 
       // T029: detect pending → ready transitions and fire toasts
@@ -211,18 +215,23 @@ export function DocumentLibrary({ refreshKey = 0, onFilterChange }: Props) {
       if (data.usage) setUsage(data.usage);
       setFetchError(null);
     } catch (err) {
+      if (signal?.aborted || request !== latestRequest.current) return;
       setFetchError('Failed to load documents.');
       console.error('[DocumentLibrary] fetch error', err);
     } finally {
-      setLoading(false);
+      if (!signal?.aborted && request === latestRequest.current) setLoadedKey(refreshKey);
     }
-  }, [addToast]);
+  }, [addToast, refreshKey]);
 
   // Initial fetch + re-fetch when parent signals a new upload
   useEffect(() => {
-    setLoading(true);
-    void fetchDocs();
-  }, [fetchDocs, refreshKey]);
+    const controller = new AbortController();
+    async function refresh() {
+      await fetchDocs(controller.signal);
+    }
+    void refresh();
+    return () => controller.abort();
+  }, [fetchDocs]);
 
   // T026: Poll while any document is pending (stop once all are settled)
   useEffect(() => {

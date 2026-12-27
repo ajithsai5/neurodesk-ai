@@ -47,7 +47,9 @@ interface GraphPanelProps {
 export function GraphPanel({ conversationId, messageVersion }: GraphPanelProps) {
   const [graphData, setGraphData] = useState<GraphData>({ nodes: [], edges: [] });
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [completed, setCompleted] = useState<GraphPanelProps | null>(null);
+  const loading = !completed || completed.conversationId !== conversationId ||
+    completed.messageVersion !== messageVersion;
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -58,9 +60,6 @@ export function GraphPanel({ conversationId, messageVersion }: GraphPanelProps) 
     const controller = new AbortController();
     abortRef.current = controller;
 
-    setLoading(true);
-    setError(null);
-
     fetch(
       `/api/graph/query?conversationId=${encodeURIComponent(conversationId)}&q=&limit=100`,
       { signal: controller.signal }
@@ -70,13 +69,15 @@ export function GraphPanel({ conversationId, messageVersion }: GraphPanelProps) 
         return res.json() as Promise<GraphData>;
       })
       .then((data) => {
+        if (controller.signal.aborted) return;
+        setError(null);
         setGraphData(data);
-        setLoading(false);
+        setCompleted({ conversationId, messageVersion });
       })
       .catch((err: Error) => {
-        if (err.name === 'AbortError') return; // ignore cancelled requests
+        if (controller.signal.aborted || err.name === 'AbortError') return; // ignore cancelled requests
         setError(err.message);
-        setLoading(false);
+        setCompleted({ conversationId, messageVersion });
       });
 
     return () => controller.abort();
@@ -92,7 +93,7 @@ export function GraphPanel({ conversationId, messageVersion }: GraphPanelProps) 
     })),
   };
 
-  if (error) {
+  if (error && !loading) {
     return (
       <div className="p-3 text-sm text-red-600 bg-red-50 rounded-md">
         Graph unavailable: {error}

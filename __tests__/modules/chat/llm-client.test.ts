@@ -2,7 +2,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // Mock the AI SDK providers
 vi.mock('@ai-sdk/openai', () => ({
-  createOpenAI: vi.fn(() => vi.fn((model: string) => ({ modelId: model, provider: 'openai' }))),
+  createOpenAI: vi.fn(() => {
+    const chat = vi.fn((model: string) => ({ modelId: model, provider: 'openai' }));
+    return Object.assign(chat, { chat });
+  }),
 }));
 
 vi.mock('@ai-sdk/anthropic', () => ({
@@ -16,7 +19,7 @@ vi.mock('ai', () => ({
       yield ' world';
     })(),
     text: Promise.resolve('Hello world'),
-    toDataStreamResponse: vi.fn(() => new Response('stream')),
+    toUIMessageStreamResponse: vi.fn(() => new Response('stream')),
   })),
 }));
 
@@ -47,7 +50,7 @@ describe('streamChatResponse', () => {
       messages: [{ role: 'user' as const, content: 'Hello' }],
     });
     expect(result).toBeDefined();
-    expect(result.toDataStreamResponse).toBeDefined();
+    expect(result.toUIMessageStreamResponse).toBeDefined();
   });
 });
 

@@ -11,8 +11,14 @@
 
 import { useEffect, useRef } from 'react';
 import { StreamingMessage } from './StreamingMessage';
-import type { Message } from 'ai';
 import type { Citation } from '@/modules/rag';
+
+interface Message {
+  id: string;
+  role: string;
+  content: string;
+  annotations?: unknown[];
+}
 
 // @field messages - Array of messages from the Vercel AI SDK useChat hook
 // @field isLoading - Whether the AI is currently generating a response

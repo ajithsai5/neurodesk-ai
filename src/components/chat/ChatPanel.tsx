@@ -9,7 +9,7 @@
 
 'use client';
 
-import { useChat } from 'ai/react';
+import { useChat } from '@ai-sdk/react';
 import { useState, useCallback, useEffect } from 'react';
 import { MessageList } from './MessageList';
 import { MessageInput } from './MessageInput';
@@ -36,27 +36,14 @@ export function ChatPanel({ conversationId, documentIds }: ChatPanelProps) {
 
   // Vercel AI SDK useChat hook — manages streaming SSE connection to POST /api/chat
   // (Why: handles message state, streaming, and error recovery automatically)
-  const {
-    messages,
-    isLoading,
-    error,
-    append,
-    setMessages,
-    reload,
-  } = useChat({
-    api: '/api/chat',
+  const { messages, status, error, sendMessage, setMessages, regenerate } = useChat({
     id: conversationId ?? undefined,
-    // Pass conversationId and optional document filter in the request body
-    // T061: documentIds is sent as string[] because JSON body values are strings;
-    // the route handler converts them back to number[] via .map(Number)
-    body: {
-      conversationId,
-      ...(documentIds && documentIds.length > 0 && {
-        documentIds: documentIds.map(String),
-      }),
-    },
-    initialMessages: [],
   });
+  const isLoading = status === 'submitted' || status === 'streaming';
+  const requestBody = {
+    conversationId,
+    ...(documentIds?.length && { documentIds: documentIds.map(String) }),
+  };
 
   // ============================================
   // Conversation Lifecycle Handlers
@@ -82,7 +69,7 @@ export function ChatPanel({ conversationId, documentIds }: ChatPanelProps) {
             data.messages.map((m: { id: string; role: string; content: string }) => ({
               id: m.id,
               role: m.role,
-              content: m.content,
+              parts: [{ type: 'text', text: m.content }],
             }))
           );
         }
@@ -94,18 +81,12 @@ export function ChatPanel({ conversationId, documentIds }: ChatPanelProps) {
     load();
   }, [conversationId, setMessages]);
 
-  // Send a new user message via the useChat append method
-  // (Why: append triggers the SSE stream to POST /api/chat and updates message state)
-  const handleSend = useCallback(
-    (content: string) => {
-      if (!conversationId) return;
-      append({ role: 'user', content });
-    },
-    [conversationId, append]
-  );
+  // Send a new user message via the useChat sendMessage method
+  // (Why: sendMessage triggers the SSE stream to POST /api/chat and updates message state)
+  function handleSend(content: string) {
+    if (conversationId) void sendMessage({ text: content }, { body: requestBody });
+  }
 
-  // Update the conversation's persona via PATCH API
-  // (Why: changing persona mid-conversation switches the AI's system prompt)
   const handlePersonaChange = useCallback(
     async (newPersonaId: string) => {
       if (!conversationId) return;
@@ -161,7 +142,12 @@ export function ChatPanel({ conversationId, documentIds }: ChatPanelProps) {
       </div>
 
       {/* Scrollable message list */}
-      <MessageList messages={messages} isLoading={isLoading} />
+      <MessageList messages={messages.map(({ id, role, parts, metadata }) => ({
+        id,
+        role,
+        content: parts.map(part => part.type === 'text' ? part.text : '').join(''),
+        annotations: metadata ? [metadata] : [],
+      }))} isLoading={isLoading} />
 
       {/* Error banner with retry button — shown when streaming fails */}
       {error && (
@@ -176,7 +162,7 @@ export function ChatPanel({ conversationId, documentIds }: ChatPanelProps) {
             {error.message || 'An error occurred. Please try again.'}
           </p>
           <button
-            onClick={() => reload()}
+            onClick={() => regenerate({ body: requestBody })}
             className="btn btn--ghost btn--sm"
             style={{ color: 'var(--color-danger-text)' }}
           >
